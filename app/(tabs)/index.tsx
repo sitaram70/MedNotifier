@@ -49,6 +49,11 @@ export default function TodayScreen() {
     setRefreshKey((v) => v + 1);
   };
 
+  const undoDose = (medicationId: number, scheduledAtIso: string) => {
+    medData.clearDoseStatus(medicationId, scheduledAtIso);
+    setRefreshKey((v) => v + 1);
+  };
+
   if (doses.length === 0) {
     return (
       <View style={styles.centered}>
@@ -79,15 +84,22 @@ export default function TodayScreen() {
               onPress={() => router.push({ pathname: '/medications/[id]', params: { id: String(dose.medicationId) } })}>
               <Text style={styles.buttonText}>Edit medication</Text>
             </Pressable>
-            {status === 'upcoming' || status === 'missed' ? (
-              <View style={styles.actions}>
-                <Pressable style={[styles.button, styles.take]} onPress={() => markDose(dose.medicationId, scheduledAtIso, 'taken')}>
-                  <Text style={styles.buttonText}>Taken</Text>
-                </Pressable>
-                <Pressable style={[styles.button, styles.skip]} onPress={() => markDose(dose.medicationId, scheduledAtIso, 'skipped')}>
-                  <Text style={styles.buttonText}>Skipped</Text>
-                </Pressable>
-              </View>
+            <View style={styles.actions}>
+              <Pressable
+                style={[styles.button, styles.take, status === 'taken' && styles.buttonActive]}
+                onPress={() => markDose(dose.medicationId, scheduledAtIso, 'taken')}>
+                <Text style={styles.buttonText}>Taken</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.button, styles.skip, status === 'skipped' && styles.buttonActive]}
+                onPress={() => markDose(dose.medicationId, scheduledAtIso, 'skipped')}>
+                <Text style={styles.buttonText}>Skipped</Text>
+              </Pressable>
+            </View>
+            {status === 'taken' || status === 'skipped' ? (
+              <Pressable style={styles.undo} onPress={() => undoDose(dose.medicationId, scheduledAtIso)}>
+                <Text style={styles.undoText}>Undo status</Text>
+              </Pressable>
             ) : null}
           </View>
         );
@@ -125,7 +137,10 @@ const styles = StyleSheet.create({
   edit: { backgroundColor: '#2563eb', alignSelf: 'flex-start', marginTop: 4 },
   take: { backgroundColor: '#16a34a' },
   skip: { backgroundColor: '#d97706' },
+  buttonActive: { borderWidth: 2, borderColor: '#111827' },
   buttonText: { color: '#fff', fontWeight: '600' },
+  undo: { alignSelf: 'flex-start', marginTop: 2, paddingVertical: 4 },
+  undoText: { color: '#4b5563', fontWeight: '600', textDecorationLine: 'underline' },
   refresh: { alignSelf: 'center', marginTop: 10, marginBottom: 24, backgroundColor: '#e5e7eb', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8 },
   refreshText: { fontWeight: '600' },
 });

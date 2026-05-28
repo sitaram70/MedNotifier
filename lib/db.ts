@@ -197,6 +197,14 @@ export function upsertDoseLog(medicationId: number, scheduledAtIso: string, stat
   );
 }
 
+export function deleteDoseLog(medicationId: number, scheduledAtIso: string): void {
+  initDb();
+  db.runSync(`DELETE FROM dose_logs WHERE medication_id = ? AND scheduled_at = ?`, [
+    medicationId,
+    scheduledAtIso,
+  ]);
+}
+
 export function listSchedulesForNotificationWindow(start: Date, end: Date) {
   initDb();
   const rows = db.getAllSync<any>(

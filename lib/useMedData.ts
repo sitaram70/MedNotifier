@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import {
   createMedication,
   deleteMedication,
+  deleteDoseLog,
   getMedicationWithSchedulesById,
   listDoseLogsForRange,
   listMedicationsWithSchedules,
@@ -32,6 +33,7 @@ type MedDataStore = {
   saveMedication: (input: MedicationInput, medicationId?: number) => Promise<void>;
   removeMedication: (medicationId: number) => Promise<void>;
   setDoseStatus: (medicationId: number, scheduledAtIso: string, status: 'taken' | 'skipped') => void;
+  clearDoseStatus: (medicationId: number, scheduledAtIso: string) => void;
 };
 
 export const useMedData = create<MedDataStore>((set) => ({
@@ -56,6 +58,10 @@ export const useMedData = create<MedDataStore>((set) => ({
   },
   setDoseStatus: (medicationId: number, scheduledAtIso: string, status: 'taken' | 'skipped') => {
     upsertDoseLog(medicationId, scheduledAtIso, status);
+    set((state) => ({ reloadToken: state.reloadToken + 1 }));
+  },
+  clearDoseStatus: (medicationId: number, scheduledAtIso: string) => {
+    deleteDoseLog(medicationId, scheduledAtIso);
     set((state) => ({ reloadToken: state.reloadToken + 1 }));
   },
 }));
