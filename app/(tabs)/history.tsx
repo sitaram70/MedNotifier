@@ -1,14 +1,39 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { buildAnalytics } from '@/lib/analytics';
+import { buildAnalytics, buildWeeklyTrend, WeeklyTrendPoint } from '@/lib/analytics';
+import { shareDataBackup } from '@/lib/export';
+import { pickAndImportBackup } from '@/lib/import';
+import { rescheduleMedicationNotifications } from '@/lib/notifications';
 import { useMedData } from '@/lib/useMedData';
+
+const CHART_BAR_HEIGHT = 96;
 
 function RatioBar({ value, color }: { value: number; color: string }) {
   return (
     <View style={styles.barTrack}>
       <View style={[styles.barFill, { width: `${Math.max(0, Math.min(100, value))}%`, backgroundColor: color }]} />
+    </View>
+  );
+}
+
+function WeeklyTrendChart({ points }: { points: WeeklyTrendPoint[] }) {
+  return (
+    <View style={styles.chartRow}>
+      {points.map((point) => {
+        const barHeight = point.total ? Math.max(6, (point.adherencePct / 100) * CHART_BAR_HEIGHT) : 0;
+        return (
+          <View style={styles.chartCol} key={point.weekStart.toISOString()}>
+            <Text style={styles.chartPct}>{point.total ? `${point.adherencePct}%` : '—'}</Text>
+            <View style={[styles.chartBarTrack, { height: CHART_BAR_HEIGHT }]}>
+              <View style={[styles.chartBarFill, { height: barHeight }]} />
+            </View>
+            <Text style={styles.chartLabel}>{point.weekLabel}</Text>
+            <Text style={styles.chartSub}>{point.taken}/{point.total}</Text>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -29,7 +54,53 @@ export default function HistoryScreen() {
     [daysBack, medData.reloadToken, refreshKey],
   );
 
+  const weeklyTrend = useMemo(
+    () => buildWeeklyTrend(8),
+    [medData.reloadToken, refreshKey],
+  );
+
   const total = Math.max(analytics.overall.total, 1);
+
+  const onExport = async () => {
+    try {
+      const result = await shareDataBackup();
+      Alert.alert(
+        'Export ready',
+        `Shared backup with ${result.medicationCount} medications and ${result.doseLogCount} dose logs.`,
+      );
+    } catch (error) {
+      Alert.alert('Export failed', error instanceof Error ? error.message : 'Unknown error');
+    }
+  };
+
+  const runImport = async () => {
+    try {
+      const result = await pickAndImportBackup();
+      await rescheduleMedicationNotifications();
+      medData.refresh();
+      setRefreshKey((v) => v + 1);
+      Alert.alert(
+        'Import complete',
+        `Loaded ${result.medicationCount} medications, ${result.scheduleCount} schedules, and ${result.doseLogCount} dose logs.`,
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message === 'Import cancelled.') {
+        return;
+      }
+      Alert.alert('Import failed', error instanceof Error ? error.message : 'Unknown error');
+    }
+  };
+
+  const onImport = () => {
+    Alert.alert(
+      'Import backup?',
+      'This replaces all medications and dose history on this device with the selected file. A clinic can send you a MedNotifier JSON file to set up your list quickly.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Import', style: 'destructive', onPress: runImport },
+      ],
+    );
+  };
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -40,6 +111,18 @@ export default function HistoryScreen() {
         <Pressable style={[styles.toggle, daysBack === 30 && styles.toggleActive]} onPress={() => setDaysBack(30)}>
           <Text style={[styles.toggleText, daysBack === 30 && styles.toggleTextActive]}>Last 30 days</Text>
         </Pressable>
+      </View>
+
+      <View style={styles.noteBox}>
+        <Text style={styles.noteText}>
+          Times reflect when doses were logged in the app, not necessarily when medication was taken.
+        </Text>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Weekly adherence trend</Text>
+        <Text style={styles.meta}>Last 8 weeks (Sun–Sat), % of scheduled doses taken</Text>
+        <WeeklyTrendChart points={weeklyTrend} />
       </View>
 
       <View style={styles.card}>
@@ -87,7 +170,7 @@ export default function HistoryScreen() {
             </View>
             {med.avgDeviationMin !== null ? (
               <Text style={styles.meta}>
-                Avg timing deviation: {med.avgDeviationMin} min (
+                Avg log-time deviation vs schedule: {med.avgDeviationMin} min (
                 {med.avgSignedDeviationMin && med.avgSignedDeviationMin >= 0 ? '+' : ''}
                 {med.avgSignedDeviationMin} min signed)
               </Text>
@@ -97,6 +180,22 @@ export default function HistoryScreen() {
           </View>
         ))
       )}
+
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Data backup</Text>
+        <Text style={styles.meta}>
+          Export or import a JSON file with medications, schedules, and dose history. Clinics can provide a file for
+          first-time setup; export later to share adherence with your care team.
+        </Text>
+        <View style={styles.backupActions}>
+          <Pressable style={styles.exportButton} onPress={onExport}>
+            <Text style={styles.exportButtonText}>Export backup</Text>
+          </Pressable>
+          <Pressable style={styles.importButton} onPress={onImport}>
+            <Text style={styles.exportButtonText}>Import backup</Text>
+          </Pressable>
+        </View>
+      </View>
     </ScrollView>
   );
 }
@@ -114,6 +213,14 @@ const styles = StyleSheet.create({
   toggleActive: { borderColor: '#2563eb', backgroundColor: '#dbeafe' },
   toggleText: { color: '#334155', fontWeight: '600' },
   toggleTextActive: { color: '#1d4ed8' },
+  noteBox: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    padding: 12,
+  },
+  noteText: { color: '#475569', fontSize: 13, lineHeight: 18 },
   card: { borderRadius: 12, borderWidth: 1, borderColor: '#e5e7eb', padding: 14, backgroundColor: '#fff', gap: 6 },
   cardTitle: { fontSize: 18, fontWeight: '700' },
   bigValue: { fontSize: 26, fontWeight: '700', color: '#15803d' },
@@ -122,4 +229,32 @@ const styles = StyleSheet.create({
   metricLabel: { fontSize: 13, color: '#334155', fontWeight: '600' },
   barTrack: { height: 10, backgroundColor: '#e5e7eb', borderRadius: 999, overflow: 'hidden' },
   barFill: { height: '100%' },
+  chartRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 4, marginTop: 8 },
+  chartCol: { flex: 1, alignItems: 'center', gap: 4 },
+  chartPct: { fontSize: 10, fontWeight: '700', color: '#15803d', minHeight: 14 },
+  chartBarTrack: {
+    width: '100%',
+    maxWidth: 28,
+    backgroundColor: '#e5e7eb',
+    borderRadius: 6,
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  chartBarFill: { width: '100%', backgroundColor: '#16a34a', borderRadius: 6 },
+  chartLabel: { fontSize: 10, color: '#334155', fontWeight: '600' },
+  chartSub: { fontSize: 9, color: '#6b7280' },
+  exportButton: {
+    backgroundColor: '#2563eb',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  importButton: {
+    backgroundColor: '#7c3aed',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  backupActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+  exportButtonText: { color: '#fff', fontWeight: '700' },
 });

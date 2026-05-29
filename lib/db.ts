@@ -223,3 +223,91 @@ export function listSchedulesForNotificationWindow(start: Date, end: Date) {
     end,
   );
 }
+
+export type DatabaseExport = {
+  version: 1;
+  exportedAt: string;
+  app: 'MedNotifier';
+  medications: Medication[];
+  schedules: Schedule[];
+  doseLogs: DoseLog[];
+};
+
+export function exportDatabaseSnapshot(): DatabaseExport {
+  initDb();
+  const medicationRows = db.getAllSync<any>(`SELECT * FROM medications ORDER BY id ASC`);
+  const scheduleRows = db.getAllSync<any>(`SELECT * FROM schedules ORDER BY id ASC`);
+  const doseLogRows = db.getAllSync<any>(`SELECT * FROM dose_logs ORDER BY scheduled_at ASC`);
+
+  return {
+    version: 1,
+    exportedAt: nowIso(),
+    app: 'MedNotifier',
+    medications: medicationRows.map(toMedication),
+    schedules: scheduleRows.map(toSchedule),
+    doseLogs: doseLogRows.map(toDoseLog),
+  };
+}
+
+export function importDatabaseSnapshot(snapshot: DatabaseExport): {
+  medicationCount: number;
+  scheduleCount: number;
+  doseLogCount: number;
+} {
+  initDb();
+
+  db.withTransactionSync(() => {
+    db.runSync(`DELETE FROM dose_logs`);
+    db.runSync(`DELETE FROM schedules`);
+    db.runSync(`DELETE FROM medications`);
+
+    const medicationIdMap = new Map<number, number>();
+
+    for (const medication of snapshot.medications) {
+      db.runSync(
+        `INSERT INTO medications (name, dosage, instructions, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          medication.name.trim(),
+          medication.dosage.trim(),
+          medication.instructions?.trim() || null,
+          medication.isActive ?? 1,
+          medication.createdAt || nowIso(),
+          medication.updatedAt || nowIso(),
+        ],
+      );
+      const newId = Number(db.getFirstSync<any>(`SELECT last_insert_rowid() AS id`)?.id);
+      medicationIdMap.set(medication.id, newId);
+    }
+
+    for (const schedule of snapshot.schedules) {
+      const medicationId = medicationIdMap.get(schedule.medicationId);
+      if (!medicationId) {
+        continue;
+      }
+      db.runSync(
+        `INSERT INTO schedules (medication_id, time_of_day, days_of_week, reminder_minutes_before)
+         VALUES (?, ?, ?, ?)`,
+        [medicationId, schedule.timeOfDay, schedule.daysOfWeek, schedule.reminderMinutesBefore],
+      );
+    }
+
+    for (const log of snapshot.doseLogs) {
+      const medicationId = medicationIdMap.get(log.medicationId);
+      if (!medicationId) {
+        continue;
+      }
+      db.runSync(
+        `INSERT INTO dose_logs (medication_id, scheduled_at, taken_at, status)
+         VALUES (?, ?, ?, ?)`,
+        [medicationId, log.scheduledAt, log.takenAt, log.status],
+      );
+    }
+  });
+
+  return {
+    medicationCount: snapshot.medications.length,
+    scheduleCount: snapshot.schedules.length,
+    doseLogCount: snapshot.doseLogs.length,
+  };
+}
