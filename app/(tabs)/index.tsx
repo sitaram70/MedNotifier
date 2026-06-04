@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -79,28 +79,24 @@ export default function TodayScreen() {
             <Text style={styles.info}>{dose.dosage}</Text>
             <Text style={styles.info}>{formatDateTimeLabel(dose.scheduledAt)}</Text>
             <Text style={[styles.status, statusStyles[status]]}>Status: {status}</Text>
-            <Pressable
-              style={[styles.button, styles.edit]}
-              onPress={() => router.push({ pathname: '/medications/[id]', params: { id: String(dose.medicationId) } })}>
-              <Text style={styles.buttonText}>Edit medication</Text>
-            </Pressable>
-            <View style={styles.actions}>
-              <Pressable
-                style={[styles.button, styles.take, status === 'taken' && styles.buttonActive]}
-                onPress={() => markDose(dose.medicationId, scheduledAtIso, 'taken')}>
-                <Text style={styles.buttonText}>Taken</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.button, styles.skip, status === 'skipped' && styles.buttonActive]}
-                onPress={() => markDose(dose.medicationId, scheduledAtIso, 'skipped')}>
-                <Text style={styles.buttonText}>Skipped</Text>
-              </Pressable>
-            </View>
             {status === 'taken' || status === 'skipped' ? (
               <Pressable style={styles.undo} onPress={() => undoDose(dose.medicationId, scheduledAtIso)}>
                 <Text style={styles.undoText}>Undo status</Text>
               </Pressable>
-            ) : null}
+            ) : (
+              <View style={styles.actions}>
+                <Pressable
+                  style={[styles.button, styles.take]}
+                  onPress={() => markDose(dose.medicationId, scheduledAtIso, 'taken')}>
+                  <Text style={styles.buttonText}>Taken</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.button, styles.skip]}
+                  onPress={() => markDose(dose.medicationId, scheduledAtIso, 'skipped')}>
+                  <Text style={styles.buttonText}>Skipped</Text>
+                </Pressable>
+              </View>
+            )}
           </View>
         );
       })}
@@ -134,10 +130,8 @@ const styles = StyleSheet.create({
   status: { marginTop: 4, fontWeight: '600', textTransform: 'capitalize' },
   actions: { flexDirection: 'row', gap: 10, marginTop: 6 },
   button: { borderRadius: 10, paddingVertical: 8, paddingHorizontal: 14 },
-  edit: { backgroundColor: '#2563eb', alignSelf: 'flex-start', marginTop: 4 },
   take: { backgroundColor: '#16a34a' },
   skip: { backgroundColor: '#d97706' },
-  buttonActive: { borderWidth: 2, borderColor: '#111827' },
   buttonText: { color: '#fff', fontWeight: '600' },
   undo: { alignSelf: 'flex-start', marginTop: 2, paddingVertical: 4 },
   undoText: { color: '#4b5563', fontWeight: '600', textDecorationLine: 'underline' },
